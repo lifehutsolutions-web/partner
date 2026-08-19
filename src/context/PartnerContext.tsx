@@ -425,23 +425,23 @@ const [payouts, setPayouts] = useState<PayoutRecord[]>(() => {
 
           setProducts(loadedProducts);
           localStorage.setItem('lifehut_products', JSON.stringify(loadedProducts));
-        } else if (auth.currentUser) {
-          // If empty and user is logged in, seed initial products to Firestore
+        } else {
+          // If Firestore is empty, auto-seed default products so they exist in Firestore
           try {
             for (const prod of INITIAL_PRODUCTS) {
               await setDoc(doc(db, 'products', prod.id), {
                 ...prod,
                 createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
               });
             }
           } catch (seedErr) {
-            console.warn('Could not auto-seed Firestore products (check Firestore security rules):', seedErr);
+            console.warn('Could not auto-seed Firestore products:', seedErr);
           }
         }
       },
       (error) => {
-        // Graceful handling of permission-denied without breaking the UI
-        console.warn('Firestore products read restricted by security rules. Using local catalog fallback.', error.message);
+        console.warn('Firestore products subscription notice:', error.message);
       }
     );
 
@@ -969,7 +969,7 @@ const login = (userEmail?: string) => {
     const id = `prod-${Date.now()}`;
     const commRate = Number(newProd.commissionRate) || 15;
     const price = Number(newProd.price) || 0;
-    const estComm = (price * commRate) / 100;
+    const estComm = Number(((price * commRate) / 100).toFixed(2));
     const fullProduct: Product = {
       ...newProd,
       id,
@@ -979,11 +979,20 @@ const login = (userEmail?: string) => {
       formattedPrice: `₹${price.toLocaleString('en-IN')}`,
       estimatedCommission: estComm,
       marketingAssetCount: 4,
-      totalPartnerSales: 0
+      totalPartnerSales: 0,
+      features: Array.isArray(newProd.features) ? newProd.features : ['Instant Access', '24/7 Support'],
+      cookiePeriodDays: Number(newProd.cookiePeriodDays) || 60,
+      refundPolicyDays: Number(newProd.refundPolicyDays) || 14,
+      productUrl: newProd.productUrl || `https://lifehutsolutions.com/${id}`,
+      demoUrl: newProd.demoUrl || newProd.productUrl || `https://lifehutsolutions.com/${id}`,
     };
 
-    // Optimistic state update
-    setProducts((prev) => [fullProduct, ...prev]);
+    // Immediate state & local storage update
+    setProducts((prev) => {
+      const updated = [fullProduct, ...prev];
+      localStorage.setItem('lifehut_products', JSON.stringify(updated));
+      return updated;
+    });
 
     // Persist to Firestore
     try {
@@ -993,7 +1002,7 @@ const login = (userEmail?: string) => {
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
-      console.error('Failed to save new product to Firestore:', err);
+      console.warn('Firestore product add notice:', err);
     }
 
     addNotification({
@@ -1005,48 +1014,75 @@ const login = (userEmail?: string) => {
   };
 
   const updateProduct = async (id: string, updated: Partial<Product>) => {
-    const existing = products.find((p) => p.id === id);
+    const existing = products.find((p) => p.id === id) || INITIAL_PRODUCTS.find((p) => p.id === id);
     const newPrice = updated.price !== undefined ? Number(updated.price) : (existing?.price ?? 0);
-    const newCommRate = updated.commissionRate !== undefined ? Number(updated.commissionRate) : (existing?.commissionRate ?? 15);
-    const newEstComm = (newPrice * newCommRate) / 100;
+    const newCommRate = updated.commissionRate !== undefined 
+      ? Number(updated.commissionRate) 
+      : (existing?.commissionRate ?? (existing?.adminCommissionPool ?? 15));
+    const newEstComm = Number(((newPrice * newCommRate) / 100).toFixed(2));
 
-    const fullUpdated: Partial<Product> = {
+    const fullProductMerged: Product = {
+      ...(existing || {}),
       ...updated,
+      id,
+      name: updated.name || existing?.name || 'Product',
       price: newPrice,
       commissionRate: newCommRate,
+      adminCommissionPool: updated.adminCommissionPool !== undefined ? Number(updated.adminCommissionPool) : (existing?.adminCommissionPool ?? newCommRate),
       formattedPrice: `₹${newPrice.toLocaleString('en-IN')}`,
       estimatedCommission: newEstComm,
-    };
+      tagline: updated.tagline !== undefined ? updated.tagline : (existing?.tagline || ''),
+      description: updated.description !== undefined ? updated.description : (existing?.description || ''),
+      productUrl: updated.productUrl || existing?.productUrl || `https://lifehutsolutions.com/${id}`,
+      demoUrl: updated.demoUrl || existing?.demoUrl || updated.productUrl || existing?.productUrl || `https://lifehutsolutions.com/${id}`,
+      features: updated.features || existing?.features || ['Instant Access'],
+      cookiePeriodDays: updated.cookiePeriodDays !== undefined ? Number(updated.cookiePeriodDays) : (existing?.cookiePeriodDays ?? 60),
+      refundPolicyDays: updated.refundPolicyDays !== undefined ? Number(updated.refundPolicyDays) : (existing?.refundPolicyDays ?? 14),
+      category: updated.category || existing?.category || 'Software',
+      partnerStatus: updated.partnerStatus || existing?.partnerStatus || 'Active',
+      marketingAssetCount: existing?.marketingAssetCount ?? 4,
+      totalPartnerSales: existing?.totalPartnerSales ?? 0,
+    } as Product;
 
-    // Optimistic state update
-    setProducts((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, ...fullUpdated } : p))
-    );
+    // Immediate state & local storage update
+    setProducts((prev) => {
+      const updatedList = prev.map((p) => (p.id === id ? fullProductMerged : p));
+      // If product wasn't in state list yet, prepend it
+      if (!prev.some((p) => p.id === id)) {
+        updatedList.unshift(fullProductMerged);
+      }
+      localStorage.setItem('lifehut_products', JSON.stringify(updatedList));
+      return updatedList;
+    });
 
-    // Persist to Firestore
+    // Persist to Firestore with complete schema
     try {
       await setDoc(
         doc(db, 'products', id),
         {
-          ...fullUpdated,
+          ...fullProductMerged,
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       );
     } catch (err) {
-      console.error('Failed to update product in Firestore:', err);
+      console.warn('Firestore product update notice:', err);
     }
   };
 
   const deleteProduct = async (id: string) => {
-    // Optimistic state update
-    setProducts((prev) => prev.filter((p) => p.id !== id));
+    // Immediate state & local storage update
+    setProducts((prev) => {
+      const updated = prev.filter((p) => p.id !== id);
+      localStorage.setItem('lifehut_products', JSON.stringify(updated));
+      return updated;
+    });
 
     // Delete from Firestore
     try {
       await deleteDoc(doc(db, 'products', id));
     } catch (err) {
-      console.error('Failed to delete product from Firestore:', err);
+      console.warn('Firestore product delete notice:', err);
     }
   };
 
