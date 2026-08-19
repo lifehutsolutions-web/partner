@@ -10,7 +10,7 @@ import {
   onSnapshot,
   serverTimestamp
 } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { auth, db, isFirebaseConfigured } from '../firebase';
 import {
   ActiveTab,
   Product,
@@ -382,8 +382,10 @@ const [payouts, setPayouts] = useState<PayoutRecord[]>(() => {
     };
   }, []);
 
-  // Listen to Products Collection in Firestore in real-time with resilient fallback
+  // Listen to Products Collection in Firestore in real-time when configured, with safe local state persistence
   useEffect(() => {
+    if (!isFirebaseConfigured) return;
+
     let isMounted = true;
     const productsRef = collection(db, 'products');
 
@@ -426,9 +428,11 @@ const [payouts, setPayouts] = useState<PayoutRecord[]>(() => {
           setProducts(loadedProducts);
           localStorage.setItem('lifehut_products', JSON.stringify(loadedProducts));
         } else {
-          // If Firestore is empty, auto-seed default products so they exist in Firestore
+          // If Firestore is empty, seed with current saved user products (preserving custom price changes)
           try {
-            for (const prod of INITIAL_PRODUCTS) {
+            const savedRaw = localStorage.getItem('lifehut_products');
+            const prodsToSeed: Product[] = savedRaw ? JSON.parse(savedRaw) : INITIAL_PRODUCTS;
+            for (const prod of prodsToSeed) {
               await setDoc(doc(db, 'products', prod.id), {
                 ...prod,
                 createdAt: serverTimestamp(),
