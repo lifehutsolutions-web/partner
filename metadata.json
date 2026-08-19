@@ -1,0 +1,6 @@
+{
+  "name": "Lifehut Partner Dashboard",
+  "description": "Lifehut Partner Program dashboard for tracking referral links, profits, sales, payouts, campaigns, marketing assets, and partner performance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
