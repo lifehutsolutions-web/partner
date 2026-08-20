@@ -123,6 +123,7 @@ interface PartnerContextType {
   addProduct: (newProd: Omit<Product, 'id' | 'formattedPrice' | 'estimatedCommission' | 'marketingAssetCount' | 'totalPartnerSales'>) => Promise<void> | void;
   updateProduct: (id: string, updated: Partial<Product>) => Promise<void> | void;
   deleteProduct: (id: string) => Promise<void> | void;
+  syncAllProductsToFirestore: () => Promise<{ success: boolean; message: string; count: number }>;
   toggleWidget: (id: string) => void;
   addWidget: (widget: Omit<SidebarWidget, 'id'>) => void;
   updateWidget: (id: string, updated: Partial<SidebarWidget>) => void;
@@ -1090,6 +1091,35 @@ const login = (userEmail?: string) => {
     }
   };
 
+  const syncAllProductsToFirestore = async (): Promise<{ success: boolean; message: string; count: number }> => {
+    try {
+      let count = 0;
+      for (const prod of products) {
+        await setDoc(
+          doc(db, 'products', prod.id),
+          {
+            ...prod,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        count++;
+      }
+      return {
+        success: true,
+        message: `Successfully synchronized ${count} products directly to Firestore!`,
+        count,
+      };
+    } catch (err: any) {
+      console.error('Error syncing products to Firestore:', err);
+      return {
+        success: false,
+        message: err.message || 'Failed to connect/sync to Firestore.',
+        count: 0,
+      };
+    }
+  };
+
   const toggleWidget = (id: string) => {
     setWidgets((prev) =>
       prev.map((w) => (w.id === id ? { ...w, isEnabled: !w.isEnabled } : w))
@@ -1255,6 +1285,7 @@ const login = (userEmail?: string) => {
         addProduct,
         updateProduct,
         deleteProduct,
+        syncAllProductsToFirestore,
         toggleWidget,
         addWidget,
         updateWidget,
