@@ -137,6 +137,22 @@ interface PartnerContextType {
 }
 
 
+// Helper to recursively strip any undefined values from Firestore payloads (Firestore crashes on undefined values)
+export function sanitizeFirestoreData<T extends Record<string, any>>(data: T): Record<string, any> {
+  const result: Record<string, any> = {};
+  for (const [key, val] of Object.entries(data)) {
+    if (val === undefined) {
+      continue;
+    }
+    if (val !== null && typeof val === 'object' && !Array.isArray(val) && !(val instanceof Date) && typeof (val as any).toMillis !== 'function') {
+      result[key] = sanitizeFirestoreData(val);
+    } else {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
 const PartnerContext = createContext<PartnerContextType | undefined>(undefined);
 
 export const PartnerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -355,7 +371,7 @@ const [payouts, setPayouts] = useState<PayoutRecord[]>(() => {
               };
 
               try {
-                await setDoc(profileRef, initialUserData, { merge: true });
+                await setDoc(profileRef, sanitizeFirestoreData(initialUserData), { merge: true });
               } catch (seedErr) {
                 console.error('Failed to auto-seed user document:', seedErr);
               }
@@ -434,11 +450,11 @@ const [payouts, setPayouts] = useState<PayoutRecord[]>(() => {
             const savedRaw = localStorage.getItem('lifehut_products');
             const prodsToSeed: Product[] = savedRaw ? JSON.parse(savedRaw) : INITIAL_PRODUCTS;
             for (const prod of prodsToSeed) {
-              await setDoc(doc(db, 'products', prod.id), {
+              await setDoc(doc(db, 'products', prod.id), sanitizeFirestoreData({
                 ...prod,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
-              });
+              }), { merge: true });
             }
           } catch (seedErr) {
             console.warn('Could not auto-seed Firestore products:', seedErr);
@@ -930,7 +946,7 @@ const updateProfile = async (updated: Partial<PartnerProfile>) => {
       payload.payoutDetails = updated.payoutDetails;
     }
 
-    await setDoc(doc(db, 'users', user.uid), payload, { merge: true });
+    await setDoc(doc(db, 'users', user.uid), sanitizeFirestoreData(payload), { merge: true });
   } catch (error) {
     console.error('Failed to save profile:', error);
   }
@@ -1001,11 +1017,11 @@ const login = (userEmail?: string) => {
 
     // Persist to Firestore
     try {
-      await setDoc(doc(db, 'products', id), {
+      await setDoc(doc(db, 'products', id), sanitizeFirestoreData({
         ...fullProduct,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      }), { merge: true });
     } catch (err) {
       console.warn('Firestore product add notice:', err);
     }
@@ -1060,14 +1076,14 @@ const login = (userEmail?: string) => {
       return updatedList;
     });
 
-    // Persist to Firestore with complete schema
+    // Persist to Firestore with complete schema and sanitize undefined values
     try {
       await setDoc(
         doc(db, 'products', id),
-        {
+        sanitizeFirestoreData({
           ...fullProductMerged,
           updatedAt: serverTimestamp(),
-        },
+        }),
         { merge: true }
       );
     } catch (err) {
@@ -1097,10 +1113,10 @@ const login = (userEmail?: string) => {
       for (const prod of products) {
         await setDoc(
           doc(db, 'products', prod.id),
-          {
+          sanitizeFirestoreData({
             ...prod,
             updatedAt: serverTimestamp(),
-          },
+          }),
           { merge: true }
         );
         count++;

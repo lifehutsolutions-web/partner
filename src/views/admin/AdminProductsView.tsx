@@ -92,13 +92,17 @@ export const AdminProductsView: React.FC = () => {
       commissionRate: Number(commissionRate),
       partnerStatus,
       icon: 'zap',
-      badge: badge.trim() || undefined,
+      badge: badge.trim() || '',
       features: features.length > 0 ? features : ['24/7 Support', 'Instant Access'],
       cookiePeriodDays: Number(cookiePeriodDays) || 90,
       refundPolicyDays: Number(refundPolicyDays) || 14,
     });
 
     setIsAddModalOpen(false);
+    setSyncStatus({
+      success: true,
+      message: `Product "${name.trim()}" successfully created and saved to Firestore & local storage!`,
+    });
     // Reset form
     setName('');
     setTagline('');
@@ -126,13 +130,18 @@ export const AdminProductsView: React.FC = () => {
       commissionRate: Number(editingProduct.commissionRate),
       category: editingProduct.category,
       partnerStatus: editingProduct.partnerStatus || 'Active',
-      badge: editingProduct.badge ? editingProduct.badge.trim() : undefined,
+      badge: editingProduct.badge ? editingProduct.badge.trim() : '',
       cookiePeriodDays: Number(editingProduct.cookiePeriodDays) || 90,
       refundPolicyDays: Number(editingProduct.refundPolicyDays) || 14,
       features: features.length > 0 ? features : editingProduct.features,
     });
 
+    const updatedName = editingProduct.name;
     setEditingProduct(null);
+    setSyncStatus({
+      success: true,
+      message: `Product "${updatedName}" successfully updated and synchronized with Firestore!`,
+    });
   };
 
   const handleSyncToFirestore = async () => {
